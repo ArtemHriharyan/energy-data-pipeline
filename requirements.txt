@@ -1,0 +1,4 @@
+pandas
+entsoe-py
+openpyxl
+python-dotenv
