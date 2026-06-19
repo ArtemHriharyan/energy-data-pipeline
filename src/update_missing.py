@@ -1,5 +1,6 @@
 import os
 import time
+import ast
 from pathlib import Path
 from datetime import datetime
 
@@ -60,6 +61,49 @@ def add_error(errors, country, zone, stage, error):
         "stage": stage,
         "error": str(error),
     })
+
+
+def normalize_column_name(column):
+    # Parquet requires unique string column names.
+    # ENTSO-E generation data can come with MultiIndex columns or stringified tuples.
+    if isinstance(column, tuple):
+        parts = column
+    elif isinstance(column, str):
+        try:
+            parsed = ast.literal_eval(column)
+
+            if isinstance(parsed, tuple):
+                parts = parsed
+            else:
+                return column
+        except Exception:
+            return column
+    else:
+        return str(column)
+
+    return " | ".join(str(part) for part in parts if str(part))
+
+
+def prepare_dataframe_for_parquet(data):
+    # Normalize Series/DataFrame before saving to Parquet.
+    if data is None:
+        return None
+
+    if isinstance(data, pd.Series):
+        column_name = data.name if data.name else "value"
+        data = data.to_frame(name=column_name)
+
+    if not isinstance(data, pd.DataFrame):
+        return data
+
+    data = data.copy()
+    data.columns = [normalize_column_name(column) for column in data.columns]
+
+    # If ENTSO-E returns the same generation column twice, merge duplicates.
+    if data.columns.duplicated().any():
+        data = data.T.groupby(level=0, sort=False).sum(min_count=1).T
+
+    return data
 
 
 def month_ranges(start, end):
@@ -206,10 +250,18 @@ def find_first_available_month(
 def merge_old_and_new(existing_data, new_chunks):
     frames = []
 
+    existing_data = prepare_dataframe_for_parquet(existing_data)
+
+    prepared_chunks = [
+        prepare_dataframe_for_parquet(chunk)
+        for chunk in new_chunks
+        if chunk is not None and len(chunk) > 0
+    ]
+
     if existing_data is not None and len(existing_data) > 0:
         frames.append(existing_data)
 
-    frames.extend(new_chunks)
+    frames.extend(prepared_chunks)
 
     if not frames:
         return None
@@ -220,6 +272,8 @@ def merge_old_and_new(existing_data, new_chunks):
     if isinstance(result.index, pd.DatetimeIndex):
         result = result[~result.index.duplicated(keep="last")]
 
+    result = prepare_dataframe_for_parquet(result)
+
     return result
 
 
@@ -228,6 +282,8 @@ def update_metric(country_name, zone, timezone, metric, query_func, start, end, 
     print(f"[METRIC] {country_name} / {metric}")
 
     existing_data = load_metric_from_drive(country_name, metric)
+    existing_data = prepare_dataframe_for_parquet(existing_data)
+
     new_chunks = []
 
     if existing_data is None or existing_data.empty:
@@ -248,7 +304,7 @@ def update_metric(country_name, zone, timezone, metric, query_func, start, end, 
             return
 
         if first_chunk is not None and len(first_chunk) > 0:
-            new_chunks.append(first_chunk)
+            new_chunks.append(prepare_dataframe_for_parquet(first_chunk))
 
         loop_start = refresh_start + pd.DateOffset(months=1)
 
@@ -284,7 +340,7 @@ def update_metric(country_name, zone, timezone, metric, query_func, start, end, 
         )
 
         if chunk is not None and len(chunk) > 0:
-            new_chunks.append(chunk)
+            new_chunks.append(prepare_dataframe_for_parquet(chunk))
         else:
             add_error(
                 errors,
@@ -307,6 +363,8 @@ def update_metric(country_name, zone, timezone, metric, query_func, start, end, 
             "No data after update",
         )
         return
+
+    updated_data = prepare_dataframe_for_parquet(updated_data)
 
     write_parquet_to_drive(
         country_name=country_name,
