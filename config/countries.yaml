@@ -1,0 +1,24 @@
+countries:
+  Lithuania:
+    enabled: true
+    export: true
+    zone: LT
+    timezone: Europe/Vilnius
+    sheet_name: Lithuania
+    start_year: 2019
+
+  Latvia:
+    enabled: true
+    export: false
+    zone: LV
+    timezone: Europe/Riga
+    sheet_name: Latvia
+    start_year: 2019
+
+  Ukraine:
+    enabled: true
+    export: true
+    zone: UA_IPS
+    timezone: Europe/Kyiv
+    sheet_name: Ukraine
+    start_year: 2020
