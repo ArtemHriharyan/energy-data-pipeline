@@ -252,12 +252,6 @@ def build_all_datasets():
     country_tables = []
     summary_rows = []
 
-    def build_all_datasets():
-    countries = load_countries_config()
-
-    country_tables = []
-    summary_rows = []
-
     for country_name, country_config in countries.items():
         if country_config.get("export") is not True:
             continue
